@@ -33,4 +33,6 @@ Tap **🎬 Player** to choose VLC or 5KPlayer; buttons send the right keys for t
 - VLC: 🐢 Slower `[`, 1x `=`, 🐇 Faster `]`, Full `F`.
 - 5KPlayer: Full sends `Enter`. 5KPlayer has no speed shortcut, so the speed buttons only work with VLC.
 
+When you tap a video in Files, the app asks which player to open it with (VLC, 5KPlayer or the default). The server finds installed players automatically; if one is missing, set its path in `PLAYER_PATHS` at the top of `server.js`.
+
 Keep the app open while watching; closing it drops the connection.

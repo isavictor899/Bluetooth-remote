@@ -342,12 +342,43 @@ class MainActivity : Activity() {
         }
     }
 
+    // Ask which player to open the video with
     private fun play(path: String, name: String) {
+        io.execute {
+            val opts = mutableListOf<Pair<String, String>>()
+            try {
+                val arr = JSONArray(httpCall("/players") ?: "[]")
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    opts += o.getString("id") to o.getString("name")
+                }
+            } catch (e: Exception) { /* older server */ }
+            if (opts.isEmpty()) opts += "default" to "Default player"
+            runOnUiThread {
+                AlertDialog.Builder(this)
+                    .setTitle("Open \"$name\" with")
+                    .setItems(opts.map { it.second }.toTypedArray()) { _, i -> openWith(path, name, opts[i]) }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun openWith(path: String, name: String, opt: Pair<String, String>) {
+        when (opt.first) {
+            "vlc" -> setPlayer("VLC")
+            "5kplayer" -> setPlayer("5KPlayer")
+        }
         setStatus("Opening $name…")
         io.execute {
-            if (httpCall("/open?path=" + enc(path), "POST") != null) setStatus("▶ $name")
-            else setStatus("⚠️ Couldn't open $name")
+            val ok = httpCall("/open?path=${enc(path)}&player=${enc(opt.first)}", "POST") != null
+            setStatus(if (ok) "▶ $name — ${opt.second}" else "⚠️ Couldn't open $name")
         }
+    }
+
+    private fun setPlayer(p: String) {
+        player = p
+        runOnUiThread { playerBtn.text = "🎬 Player: $p" }
     }
 
     // ---- Pairing ----

@@ -32,6 +32,40 @@ const MEDIA = new Set(['.mp4', '.mkv', '.avi', '.mov', '.wmv', '.flv', '.webm', 
   '.mpg', '.mpeg', '.ts', '.3gp', '.mp3', '.m4a', '.flac', '.wav', '.aac', '.ogg', '.opus']);
 const isMedia = (f) => MEDIA.has(path.extname(f).toLowerCase());
 
+// ---- Video players ----
+// Optional: paste full paths here if a player isn't found automatically, e.g.
+// vlc: 'C:\\Program Files\\VideoLAN\\VLC\\vlc.exe'
+const PLAYER_PATHS = { vlc: '', '5kplayer': '' };
+const PLAYER_NAMES = { vlc: 'VLC', '5kplayer': '5KPlayer' };
+const PLAYER_EXE   = { vlc: 'vlc.exe', '5kplayer': '5kplayer.exe' };
+
+function findPlayer(id) {
+  if (PLAYER_PATHS[id] && fs.existsSync(PLAYER_PATHS[id])) return PLAYER_PATHS[id];
+  if (!isWin) {
+    if (id !== 'vlc') return null;
+    return ['/usr/bin/vlc', '/snap/bin/vlc', '/usr/local/bin/vlc'].find(f => fs.existsSync(f)) || null;
+  }
+  const bases = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'],
+                 process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean);
+  for (const base of bases) {
+    let subs;
+    try { subs = fs.readdirSync(base, { withFileTypes: true }); } catch { continue; }
+    for (const d of subs) {
+      if (!d.isDirectory()) continue;
+      for (const dir of [path.join(base, d.name), path.join(base, d.name, 'VLC')]) {
+        try {
+          const exe = fs.readdirSync(dir).find(n => n.toLowerCase() === PLAYER_EXE[id]);
+          if (exe) return path.join(dir, exe);
+        } catch {}
+      }
+    }
+  }
+  return null;
+}
+
+const PLAYERS = {};
+for (const id of Object.keys(PLAYER_NAMES)) PLAYERS[id] = findPlayer(id);
+
 // Keep one PowerShell running so key presses are instant
 let ps;
 if (isWin) {
@@ -73,9 +107,14 @@ function list(dir) {
            dirs: dirs.sort(byName), files: files.sort(byName) };
 }
 
-function openFile(file) {
+function openFile(file, player) {
   file = path.resolve(file);
   if (!isMedia(file) || /[\r\n]/.test(file) || !fs.statSync(file).isFile()) return false;
+  const exe = PLAYERS[player];
+  if (exe) {
+    spawn(exe, [file], { detached: true, stdio: 'ignore' }).unref();
+    return true;
+  }
   if (isWin) ps.stdin.write(`Invoke-Item -LiteralPath '${file.replace(/'/g, "''")}'\n`);
   else execFile('xdg-open', [file]);
   return true;
@@ -115,9 +154,13 @@ http.createServer((req, res) => {
       return res.end();
     }
     if (url.pathname === '/drives') return json(res, drives());
+    if (url.pathname === '/players') return json(res, [
+      ...Object.keys(PLAYERS).filter(id => PLAYERS[id]).map(id => ({ id, name: PLAYER_NAMES[id] })),
+      { id: 'default', name: 'Default player' },
+    ]);
     if (url.pathname === '/list') return json(res, list(url.searchParams.get('path')));
     if (req.method === 'POST' && url.pathname === '/open') {
-      res.statusCode = openFile(url.searchParams.get('path')) ? 200 : 400;
+      res.statusCode = openFile(url.searchParams.get('path'), url.searchParams.get('player')) ? 200 : 400;
       return res.end();
     }
     res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -132,4 +175,6 @@ http.createServer((req, res) => {
     for (const n of nets)
       if (n.family === 'IPv4' && !n.internal) console.log(`  ${n.address}:${PORT}`);
   console.log('In the app tap "Find laptop" (or long-press it to type one of these).');
+  for (const id of Object.keys(PLAYERS))
+    console.log(`${PLAYER_NAMES[id]}: ${PLAYERS[id] || 'not found (set PLAYER_PATHS at the top of server.js)'}`);
 });
