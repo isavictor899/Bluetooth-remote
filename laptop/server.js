@@ -35,7 +35,10 @@ const isMedia = (f) => MEDIA.has(path.extname(f).toLowerCase());
 // ---- Video players ----
 // Optional: paste full paths here if a player isn't found automatically, e.g.
 // vlc: 'C:\\Program Files\\VideoLAN\\VLC\\vlc.exe'
-const PLAYER_PATHS = { vlc: '', '5kplayer': '' };
+const PLAYER_PATHS = {
+  vlc: '',
+  '5kplayer': 'C:\\Program Files (x86)\\DearMob\\5KPlayer\\5KPlayer.exe',
+};
 const PLAYER_NAMES = { vlc: 'VLC', '5kplayer': '5KPlayer' };
 const PLAYER_EXE   = { vlc: 'vlc.exe', '5kplayer': '5kplayer.exe' };
 
