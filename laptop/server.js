@@ -25,6 +25,9 @@ const KEYS = {
   faster:    ["'{]}'",     'bracketright'],  // VLC speed up
   slower:    ["'{[}'",     'bracketleft'],   // VLC slow down
   normal:    ["'='",       'equal'],         // VLC normal speed
+  subs:      ["'v'",       'v'],             // VLC next subtitle track / off
+  subearly:  ["'g'",       'g'],             // VLC subtitles earlier (-50 ms)
+  sublate:   ["'h'",       'h'],             // VLC subtitles later (+50 ms)
 };
 
 // Only these file types can be listed and opened from the phone

@@ -58,7 +58,8 @@ class MainActivity : Activity() {
         "playpause" to (2 to 0xCD), "next" to (2 to 0xB5), "prev" to (2 to 0xB6),
         "volup" to (2 to 0xE9), "voldown" to (2 to 0xEA), "mute" to (2 to 0xE2),
         "back" to (1 to 0x50), "fwd" to (1 to 0x4F), "full" to (1 to 0x09), "space" to (1 to 0x2C),
-        "enter" to (1 to 0x28), "faster" to (1 to 0x30), "slower" to (1 to 0x2F), "normal" to (1 to 0x2E)
+        "enter" to (1 to 0x28), "faster" to (1 to 0x30), "slower" to (1 to 0x2F), "normal" to (1 to 0x2E),
+        "subs" to (1 to 0x19), "subearly" to (1 to 0x0A), "sublate" to (1 to 0x0B)
     )
 
     // ---- Player profiles: same button, different key per player ----
@@ -74,9 +75,11 @@ class MainActivity : Activity() {
                 "full" -> act("enter")
                 "faster", "slower", "normal" ->
                     toast("5KPlayer has no speed shortcut — switch the player to VLC")
+                "subs", "subearly", "sublate" ->
+                    toast("5KPlayer has no subtitle shortcut — use VLC, or the Subtitle button in 5KPlayer")
                 else -> act(button)
             }
-            else -> act(button) // VLC: F = fullscreen, ] [ = = speed
+            else -> act(button) // VLC: F fullscreen, ] [ = speed, V subtitles, G/H subtitle delay
         }
     }
 
@@ -433,6 +436,7 @@ class MainActivity : Activity() {
         root.addView(row(btn("⏮") { press("prev") }, btn("⏭") { press("next") }))
         root.addView(row(btn("⏪") { press("back") }, btn("⏯", 44f) { press("playpause") }, btn("⏩") { press("fwd") }))
         root.addView(row(btn("🐢 Slower", 18f) { press("slower") }, btn("1x", 22f) { press("normal") }, btn("🐇 Faster", 18f) { press("faster") }))
+        root.addView(row(btn("💬 Earlier", 16f) { press("subearly") }, btn("💬 Subs", 18f) { press("subs") }, btn("💬 Later", 16f) { press("sublate") }))
         root.addView(row(btn("🔉") { press("voldown") }, btn("🔇") { press("mute") }, btn("🔊") { press("volup") }))
         val files = btn("📁 Files", 20f) { browse(prefs.getString("folder", null)) }
         files.setOnLongClickListener { browse(null); true }
