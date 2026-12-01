@@ -2,6 +2,8 @@
 // Run: node server.js     (Linux also needs: sudo apt install xdotool)
 const http = require('http');
 const os = require('os');
+const fs = require('fs');
+const path = require('path');
 const { execFile, spawn } = require('child_process');
 
 const PORT = 3000;
@@ -21,6 +23,11 @@ const KEYS = {
   space:     ["' '",       'space'],
 };
 
+// Only these file types can be listed and opened from the phone
+const MEDIA = new Set(['.mp4', '.mkv', '.avi', '.mov', '.wmv', '.flv', '.webm', '.m4v',
+  '.mpg', '.mpeg', '.ts', '.3gp', '.mp3', '.m4a', '.flac', '.wav', '.aac', '.ogg', '.opus']);
+const isMedia = (f) => MEDIA.has(path.extname(f).toLowerCase());
+
 // Keep one PowerShell running so key presses are instant
 let ps;
 if (isWin) {
@@ -34,6 +41,39 @@ function press(action) {
   if (!k) return false;
   if (isWin) ps.stdin.write(`$w.SendKeys(${k[0]})\n`);
   else execFile('xdotool', ['key', k[1]]);
+  return true;
+}
+
+// ---- Files ----
+function drives() {
+  if (!isWin) return ['/', os.homedir()];
+  const out = [];
+  for (const l of 'CDEFGHIJKLMNOPQRSTUVWXYZ')
+    if (fs.existsSync(`${l}:\\`)) out.push(`${l}:\\`);
+  return out;
+}
+
+function list(dir) {
+  dir = path.resolve(dir);
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  const dirs = [], files = [];
+  for (const e of entries) {
+    if (e.name.startsWith('.') || e.name.startsWith('$')) continue;
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) dirs.push({ name: e.name, path: full });
+    else if (e.isFile() && isMedia(e.name)) files.push({ name: e.name, path: full });
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+  const parent = path.dirname(dir);
+  return { path: dir, parent: parent === dir ? null : parent,
+           dirs: dirs.sort(byName), files: files.sort(byName) };
+}
+
+function openFile(file) {
+  file = path.resolve(file);
+  if (!isMedia(file) || /[\r\n]/.test(file) || !fs.statSync(file).isFile()) return false;
+  if (isWin) ps.stdin.write(`Invoke-Item -LiteralPath '${file.replace(/'/g, "''")}'\n`);
+  else execFile('xdg-open', [file]);
   return true;
 }
 
@@ -57,14 +97,31 @@ const PAGE = `<!DOCTYPE html>
     fetch('/k/' + b.dataset.a, { method: 'POST' }));
 </script></body></html>`;
 
+function json(res, data) {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(data));
+}
+
 http.createServer((req, res) => {
-  if (req.url === '/ping') return res.end('phone-remote');
-  if (req.method === 'POST' && req.url.startsWith('/k/')) {
-    res.statusCode = press(req.url.slice(3)) ? 200 : 404;
-    return res.end();
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname === '/ping') return res.end('phone-remote');
+    if (req.method === 'POST' && url.pathname.startsWith('/k/')) {
+      res.statusCode = press(url.pathname.slice(3)) ? 200 : 404;
+      return res.end();
+    }
+    if (url.pathname === '/drives') return json(res, drives());
+    if (url.pathname === '/list') return json(res, list(url.searchParams.get('path')));
+    if (req.method === 'POST' && url.pathname === '/open') {
+      res.statusCode = openFile(url.searchParams.get('path')) ? 200 : 400;
+      return res.end();
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(PAGE);
+  } catch (e) {
+    res.statusCode = 400;
+    res.end(String(e.message));
   }
-  res.writeHead(200, { 'Content-Type': 'text/html' });
-  res.end(PAGE);
 }).listen(PORT, '0.0.0.0', () => {
   console.log('Phone Remote server running. Laptop addresses:');
   for (const nets of Object.values(os.networkInterfaces()))

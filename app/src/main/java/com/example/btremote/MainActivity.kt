@@ -31,6 +31,9 @@ import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 
@@ -243,6 +246,79 @@ class MainActivity : Activity() {
             .show()
     }
 
+    // ---- Files on the laptop ----
+    private fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+
+    private fun httpCall(path: String, method: String = "GET"): String? = try {
+        (URL("http://$server$path").openConnection() as HttpURLConnection).run {
+            requestMethod = method; connectTimeout = 2000; readTimeout = 5000
+            val ok = responseCode == 200
+            val body = (if (ok) inputStream else errorStream)?.bufferedReader()?.readText()
+            disconnect()
+            if (ok) body ?: "" else null
+        }
+    } catch (e: Exception) { null }
+
+    // path == null shows the drive list (C:\, D:\ ...)
+    private fun browse(path: String?) {
+        if (server == null) return toast("Files work in PAN mode — tap Find laptop first")
+        io.execute {
+            val body = httpCall(if (path == null) "/drives" else "/list?path=" + enc(path))
+            if (body == null) {
+                toast("Can't open that folder")
+                if (path != null) prefs.edit().remove("folder").apply()
+                return@execute
+            }
+            val labels = mutableListOf<String>()
+            val actions = mutableListOf<() -> Unit>()
+            val title: String
+            if (path == null) {
+                title = "Choose a drive"
+                val arr = JSONArray(body)
+                for (i in 0 until arr.length()) {
+                    val d = arr.getString(i)
+                    labels += "💾  $d"; actions += { browse(d) }
+                }
+            } else {
+                val o = JSONObject(body)
+                title = o.getString("path")
+                prefs.edit().putString("folder", title).apply()
+                labels += "💾  Drives"; actions += { browse(null) }
+                if (!o.isNull("parent")) {
+                    val parent = o.getString("parent")
+                    labels += "⬆  Up"; actions += { browse(parent) }
+                }
+                val dirs = o.getJSONArray("dirs")
+                for (i in 0 until dirs.length()) {
+                    val d = dirs.getJSONObject(i)
+                    val p = d.getString("path")
+                    labels += "📁  " + d.getString("name"); actions += { browse(p) }
+                }
+                val files = o.getJSONArray("files")
+                for (i in 0 until files.length()) {
+                    val f = files.getJSONObject(i)
+                    val p = f.getString("path"); val n = f.getString("name")
+                    labels += "🎬  $n"; actions += { play(p, n) }
+                }
+            }
+            runOnUiThread {
+                AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setItems(labels.toTypedArray()) { _, i -> actions[i]() }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun play(path: String, name: String) {
+        setStatus("Opening $name…")
+        io.execute {
+            if (httpCall("/open?path=" + enc(path), "POST") != null) setStatus("▶ $name")
+            else setStatus("⚠️ Couldn't open $name")
+        }
+    }
+
     // ---- Pairing ----
     private fun makeDiscoverable() {
         startActivity(
@@ -293,7 +369,9 @@ class MainActivity : Activity() {
         root.addView(row(btn("⏮") { act("prev") }, btn("⏭") { act("next") }))
         root.addView(row(btn("⏪") { act("back") }, btn("⏯", 44f) { act("playpause") }, btn("⏩") { act("fwd") }))
         root.addView(row(btn("🔉") { act("voldown") }, btn("🔇") { act("mute") }, btn("🔊") { act("volup") }))
-        root.addView(row(btn("⛶ Full", 20f) { act("full") }, btn("␣ Space", 20f) { act("space") }))
+        val files = btn("📁 Files", 20f) { browse(prefs.getString("folder", null)) }
+        files.setOnLongClickListener { browse(null); true }
+        root.addView(row(btn("⛶ Full", 20f) { act("full") }, btn("␣ Space", 20f) { act("space") }, files))
         setContentView(root)
     }
 

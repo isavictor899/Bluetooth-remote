@@ -25,4 +25,7 @@ If the laptop only connects to the phone as a network (Bluetooth PAN / tethering
 
 The app remembers the laptop, so next time it reconnects on its own.
 
+## Files (PAN mode)
+Tap **📁 Files** to browse the laptop's drives (C:, D: ...) and tap a video or song to open it in the default player. Only media files are shown. The app reopens the last folder you used; long-press **Files** to go back to the drive list.
+
 Keep the app open while watching; closing it drops the connection.
