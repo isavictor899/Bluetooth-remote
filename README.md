@@ -16,4 +16,13 @@ Every push builds the app with GitHub Actions. Open the **Releases** page on you
 - Play/pause, next, previous, volume, mute: system media keys, work in any player.
 - Seek ⏪/⏩ (arrow keys), Full (F), Space: go to the active window, so click the video once first.
 
+## PAN mode (if keyboard mode won't connect)
+If the laptop only connects to the phone as a network (Bluetooth PAN / tethering), use the laptop server instead:
+1. Install Node.js on the laptop, copy `laptop/server.js` and run `node server.js` (Linux: `sudo apt install xdotool` first).
+2. Windows: when the firewall asks, tick **both Private and Public** networks — Bluetooth PAN is often treated as Public.
+3. Connect the laptop to the phone over Bluetooth PAN.
+4. In the app tap **Find laptop (PAN)**. If it isn't found, long-press the button and type the IP that server.js prints.
+
+The app remembers the laptop, so next time it reconnects on its own.
+
 Keep the app open while watching; closing it drops the connection.

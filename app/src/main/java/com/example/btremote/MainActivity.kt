@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothHidDevice
 import android.bluetooth.BluetoothHidDeviceAppSdpSettings
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -19,12 +20,19 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
+import android.text.InputType
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.LinearLayout.LayoutParams
 import android.widget.TextView
 import android.widget.Toast
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 @SuppressLint("MissingPermission")
 class MainActivity : Activity() {
@@ -35,6 +43,19 @@ class MainActivity : Activity() {
     private var hid: BluetoothHidDevice? = null
     private var host: BluetoothDevice? = null
     private lateinit var status: TextView
+
+    // PAN / network mode: laptop running laptop/server.js
+    private val port = 3000
+    private var server: String? = null
+    private val io = Executors.newSingleThreadExecutor()
+    private val prefs by lazy { getSharedPreferences("remote", Context.MODE_PRIVATE) }
+
+    // action -> (report id, HID code). 2 = media key, 1 = keyboard key
+    private val hidCodes = mapOf(
+        "playpause" to (2 to 0xCD), "next" to (2 to 0xB5), "prev" to (2 to 0xB6),
+        "volup" to (2 to 0xE9), "voldown" to (2 to 0xEA), "mute" to (2 to 0xE2),
+        "back" to (1 to 0x50), "fwd" to (1 to 0x4F), "full" to (1 to 0x09), "space" to (1 to 0x2C)
+    )
 
     // Report 1 = keyboard, Report 2 = media keys (consumer control)
     private val descriptor = intArrayOf(
@@ -53,7 +74,8 @@ class MainActivity : Activity() {
 
     private val callback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(device: BluetoothDevice?, registered: Boolean) {
-            setStatus(if (registered) "Ready — tap Connect" else "Bluetooth remote not registered")
+            if (server == null)
+                setStatus(if (registered) "Ready — tap Connect BT or Find laptop" else "Keyboard mode unavailable — use Find laptop (PAN)")
             if (registered && device != null) hid?.connect(device)
         }
 
@@ -66,7 +88,7 @@ class MainActivity : Activity() {
                 BluetoothProfile.STATE_CONNECTING -> setStatus("Connecting…")
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (host == device) host = null
-                    setStatus("Disconnected — tap Connect")
+                    if (server == null) setStatus("Disconnected")
                 }
             }
         }
@@ -91,6 +113,11 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         buildUi()
+        prefs.getString("server", null)?.let { saved ->
+            io.execute {
+                if (ping(saved)) { server = saved; setStatus("📶 PAN: connected to $saved") }
+            }
+        }
         if (Build.VERSION.SDK_INT >= 31) {
             val perms = arrayOf(
                 Manifest.permission.BLUETOOTH_CONNECT,
@@ -107,17 +134,17 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
         if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) startHid()
-        else setStatus("Bluetooth permission needed — reopen the app")
+        else if (server == null) setStatus("Bluetooth permission denied — use Find laptop (PAN)")
     }
 
     private fun startHid() {
         val a = adapter
         if (a == null || !a.isEnabled) {
-            setStatus("Turn on Bluetooth, then reopen the app")
+            if (server == null) setStatus("Bluetooth off — keyboard mode unavailable")
             return
         }
         if (!a.getProfileProxy(this, proxyListener, BluetoothProfile.HID_DEVICE)) {
-            setStatus("This phone doesn't support Bluetooth keyboard mode")
+            setStatus("Keyboard mode unsupported — use Find laptop (PAN)")
         }
     }
 
@@ -128,20 +155,92 @@ class MainActivity : Activity() {
     }
 
     // ---- Sending keys ----
-    private fun media(usage: Int) {
-        val d = host ?: return notConnected()
-        hid?.sendReport(d, 2, byteArrayOf((usage and 0xFF).toByte(), (usage shr 8).toByte()))
-        hid?.sendReport(d, 2, byteArrayOf(0, 0))
+    private fun act(action: String) {
+        val d = host
+        if (d != null) {
+            val (id, code) = hidCodes.getValue(action)
+            if (id == 2) {
+                hid?.sendReport(d, 2, byteArrayOf((code and 0xFF).toByte(), (code shr 8).toByte()))
+                hid?.sendReport(d, 2, byteArrayOf(0, 0))
+            } else {
+                hid?.sendReport(d, 1, byteArrayOf(0, 0, code.toByte(), 0, 0, 0, 0, 0))
+                hid?.sendReport(d, 1, ByteArray(8))
+            }
+            return
+        }
+        val url = server ?: return toast("Not connected — tap Find laptop")
+        io.execute {
+            try {
+                (URL("http://$url/k/$action").openConnection() as HttpURLConnection).run {
+                    requestMethod = "POST"; connectTimeout = 1500; readTimeout = 1500
+                    responseCode; disconnect()
+                }
+            } catch (e: Exception) {
+                setStatus("⚠️ Laptop not reachable — is server.js running?")
+            }
+        }
     }
 
-    private fun key(code: Int) {
-        val d = host ?: return notConnected()
-        hid?.sendReport(d, 1, byteArrayOf(0, 0, code.toByte(), 0, 0, 0, 0, 0))
-        hid?.sendReport(d, 1, ByteArray(8))
+    private fun toast(msg: String) = runOnUiThread {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
-    private fun notConnected() {
-        Toast.makeText(this, "Not connected — tap Connect", Toast.LENGTH_SHORT).show()
+    // ---- PAN / network mode ----
+    private fun ping(addr: String): Boolean = try {
+        (URL("http://$addr/ping").openConnection() as HttpURLConnection).run {
+            connectTimeout = 500; readTimeout = 500
+            val ok = responseCode == 200 && inputStream.bufferedReader().readText() == "phone-remote"
+            disconnect(); ok
+        }
+    } catch (e: Exception) { false }
+
+    private fun useServer(addr: String) {
+        server = addr
+        prefs.edit().putString("server", addr).apply()
+        setStatus("📶 PAN: connected to $addr")
+    }
+
+    // Scans every local /24 network (Bluetooth PAN, hotspot, Wi-Fi) for the laptop server
+    private fun findLaptop() {
+        setStatus("Searching for laptop…")
+        Thread {
+            val prefixes = NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList() }
+                .filterIsInstance<Inet4Address>()
+                .mapNotNull { it.hostAddress?.substringBeforeLast('.') }
+                .distinct()
+            val found = AtomicReference<String?>()
+            val pool = Executors.newFixedThreadPool(64)
+            prefixes.flatMap { p -> (1..254).map { "$p.$it:$port" } }
+                .map { addr -> pool.submit { if (found.get() == null && ping(addr)) found.compareAndSet(null, addr) } }
+                .forEach { runCatching { it.get() } }
+            pool.shutdown()
+            val addr = found.get()
+            if (addr != null) useServer(addr)
+            else setStatus("Laptop not found. Is server.js running and PAN connected? Long-press Find laptop to type the IP.")
+        }.start()
+    }
+
+    private fun enterIp() {
+        val input = EditText(this).apply {
+            hint = "e.g. 192.168.44.20"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setText(server?.substringBefore(':') ?: "")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Laptop IP (shown by server.js)")
+            .setView(input)
+            .setPositiveButton("Connect") { _, _ ->
+                val ip = input.text.toString().trim()
+                val addr = if (ip.contains(':')) ip else "$ip:$port"
+                setStatus("Checking $addr…")
+                io.execute {
+                    if (ping(addr)) useServer(addr) else setStatus("No server at $addr")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // ---- Pairing ----
@@ -153,10 +252,7 @@ class MainActivity : Activity() {
     }
 
     private fun pickHost() {
-        if (hid == null) {
-            Toast.makeText(this, "Bluetooth remote not ready yet", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (hid == null) return toast("Keyboard mode not available — use Find laptop")
         val devices = adapter?.bondedDevices?.toList().orEmpty()
         if (devices.isEmpty()) {
             Toast.makeText(this, "Pair with your laptop first", Toast.LENGTH_LONG).show()
@@ -184,17 +280,20 @@ class MainActivity : Activity() {
             text = "Starting…"
         }
         root.addView(status)
+        val find = btn("Find laptop (PAN)", 15f) { findLaptop() }
+        find.setOnLongClickListener { enterIp(); true }
         root.addView(
             row(
-                btn("Make visible", 16f) { makeDiscoverable() },
-                btn("Connect", 16f) { pickHost() },
+                btn("Make visible", 15f) { makeDiscoverable() },
+                btn("Connect BT", 15f) { pickHost() },
+                find,
                 weight = 0.5f
             )
         )
-        root.addView(row(btn("⏮") { media(0xB6) }, btn("⏭") { media(0xB5) }))
-        root.addView(row(btn("⏪") { key(0x50) }, btn("⏯", 44f) { media(0xCD) }, btn("⏩") { key(0x4F) }))
-        root.addView(row(btn("🔉") { media(0xEA) }, btn("🔇") { media(0xE2) }, btn("🔊") { media(0xE9) }))
-        root.addView(row(btn("⛶ Full", 20f) { key(0x09) }, btn("␣ Space", 20f) { key(0x2C) }))
+        root.addView(row(btn("⏮") { act("prev") }, btn("⏭") { act("next") }))
+        root.addView(row(btn("⏪") { act("back") }, btn("⏯", 44f) { act("playpause") }, btn("⏩") { act("fwd") }))
+        root.addView(row(btn("🔉") { act("voldown") }, btn("🔇") { act("mute") }, btn("🔊") { act("volup") }))
+        root.addView(row(btn("⛶ Full", 20f) { act("full") }, btn("␣ Space", 20f) { act("space") }))
         setContentView(root)
     }
 
