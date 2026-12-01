@@ -28,4 +28,9 @@ The app remembers the laptop, so next time it reconnects on its own.
 ## Files (PAN mode)
 Tap **📁 Files** to browse the laptop's drives (C:, D: ...) and tap a video or song to open it in the default player. Only media files are shown. The app reopens the last folder you used; long-press **Files** to go back to the drive list.
 
+## Player & speed
+Tap **🎬 Player** to choose VLC or 5KPlayer; buttons send the right keys for that player.
+- VLC: 🐢 Slower `[`, 1x `=`, 🐇 Faster `]`, Full `F`.
+- 5KPlayer: Full sends `Enter`. 5KPlayer has no speed shortcut, so the speed buttons only work with VLC.
+
 Keep the app open while watching; closing it drops the connection.

@@ -21,6 +21,10 @@ const KEYS = {
   fwd:       ["'{RIGHT}'", 'Right'],
   full:      ["'f'",       'f'],
   space:     ["' '",       'space'],
+  enter:     ["'{ENTER}'", 'Return'],        // 5KPlayer fullscreen
+  faster:    ["'{]}'",     'bracketright'],  // VLC speed up
+  slower:    ["'{[}'",     'bracketleft'],   // VLC slow down
+  normal:    ["'='",       'equal'],         // VLC normal speed
 };
 
 // Only these file types can be listed and opened from the phone

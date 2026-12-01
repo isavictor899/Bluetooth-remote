@@ -57,8 +57,39 @@ class MainActivity : Activity() {
     private val hidCodes = mapOf(
         "playpause" to (2 to 0xCD), "next" to (2 to 0xB5), "prev" to (2 to 0xB6),
         "volup" to (2 to 0xE9), "voldown" to (2 to 0xEA), "mute" to (2 to 0xE2),
-        "back" to (1 to 0x50), "fwd" to (1 to 0x4F), "full" to (1 to 0x09), "space" to (1 to 0x2C)
+        "back" to (1 to 0x50), "fwd" to (1 to 0x4F), "full" to (1 to 0x09), "space" to (1 to 0x2C),
+        "enter" to (1 to 0x28), "faster" to (1 to 0x30), "slower" to (1 to 0x2F), "normal" to (1 to 0x2E)
     )
+
+    // ---- Player profiles: same button, different key per player ----
+    private val players = listOf("VLC", "5KPlayer")
+    private var player: String
+        get() = prefs.getString("player", "VLC") ?: "VLC"
+        set(v) { prefs.edit().putString("player", v).apply() }
+    private lateinit var playerBtn: Button
+
+    private fun press(button: String) {
+        when (player) {
+            "5KPlayer" -> when (button) {
+                "full" -> act("enter")
+                "faster", "slower", "normal" ->
+                    toast("5KPlayer has no speed shortcut — switch the player to VLC")
+                else -> act(button)
+            }
+            else -> act(button) // VLC: F = fullscreen, ] [ = = speed
+        }
+    }
+
+    private fun pickPlayer() {
+        AlertDialog.Builder(this)
+            .setTitle("Which video player?")
+            .setSingleChoiceItems(players.toTypedArray(), players.indexOf(player)) { d, i ->
+                player = players[i]
+                playerBtn.text = "🎬 Player: ${players[i]}"
+                d.dismiss()
+            }
+            .show()
+    }
 
     // Report 1 = keyboard, Report 2 = media keys (consumer control)
     private val descriptor = intArrayOf(
@@ -366,12 +397,15 @@ class MainActivity : Activity() {
                 weight = 0.5f
             )
         )
-        root.addView(row(btn("⏮") { act("prev") }, btn("⏭") { act("next") }))
-        root.addView(row(btn("⏪") { act("back") }, btn("⏯", 44f) { act("playpause") }, btn("⏩") { act("fwd") }))
-        root.addView(row(btn("🔉") { act("voldown") }, btn("🔇") { act("mute") }, btn("🔊") { act("volup") }))
+        playerBtn = btn("🎬 Player: $player", 15f) { pickPlayer() }
+        root.addView(row(playerBtn, weight = 0.45f))
+        root.addView(row(btn("⏮") { press("prev") }, btn("⏭") { press("next") }))
+        root.addView(row(btn("⏪") { press("back") }, btn("⏯", 44f) { press("playpause") }, btn("⏩") { press("fwd") }))
+        root.addView(row(btn("🐢 Slower", 18f) { press("slower") }, btn("1x", 22f) { press("normal") }, btn("🐇 Faster", 18f) { press("faster") }))
+        root.addView(row(btn("🔉") { press("voldown") }, btn("🔇") { press("mute") }, btn("🔊") { press("volup") }))
         val files = btn("📁 Files", 20f) { browse(prefs.getString("folder", null)) }
         files.setOnLongClickListener { browse(null); true }
-        root.addView(row(btn("⛶ Full", 20f) { act("full") }, btn("␣ Space", 20f) { act("space") }, files))
+        root.addView(row(btn("⛶ Full", 20f) { press("full") }, btn("␣ Space", 20f) { press("space") }, files))
         setContentView(root)
     }
 
