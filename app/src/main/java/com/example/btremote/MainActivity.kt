@@ -366,8 +366,8 @@ class MainActivity : Activity() {
 
     private fun openWith(path: String, name: String, opt: Pair<String, String>) {
         when (opt.first) {
-            "vlc" -> setPlayer("VLC")
-            "5kplayer" -> setPlayer("5KPlayer")
+            "vlc" -> switchPlayer("VLC")
+            "5kplayer" -> switchPlayer("5KPlayer")
         }
         setStatus("Opening $name…")
         io.execute {
@@ -376,7 +376,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun setPlayer(p: String) {
+    private fun switchPlayer(p: String) {
         player = p
         runOnUiThread { playerBtn.text = "🎬 Player: $p" }
     }
