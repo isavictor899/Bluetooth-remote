@@ -72,12 +72,67 @@ function findPlayer(id) {
 const PLAYERS = {};
 for (const id of Object.keys(PLAYER_NAMES)) PLAYERS[id] = findPlayer(id);
 
+// ---- 5KPlayer menu control (Windows) ----
+// 5KPlayer has no shortcuts for speed/subtitles, so we right-click the video
+// and walk its menu with the arrow keys:
+//   right-click -> Down x9 = Speed    -> Right -> Down x i -> Enter
+//   right-click -> Down x7 = Subtitle -> Right -> Down x i -> Enter
+// Speed submenu: 0=x2.0 1=x1.5 2=x1.2 3=x1.0 4=x0.8 5=x0.7 6=x0.5
+// Subtitle submenu: 0=Disable, 1..n = tracks
+const FIVEK_MENU = { speed: { down: 9, max: 6 }, subs: { down: 7, max: 30 } };
+const FIVEK_PS = `
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class PRWin {
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  public struct RECT { public int L, T, R, B; }
+  public struct POINT { public int X, Y; }
+}
+"@
+function Invoke-5KMenu([int]$main, [int]$sub) {
+  $p = Get-Process 5KPlayer -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+  if (-not $p) { return }
+  $h = $p.MainWindowHandle
+  $r = New-Object PRWin+RECT
+  [PRWin]::GetWindowRect($h, [ref]$r) | Out-Null
+  $old = New-Object PRWin+POINT
+  [PRWin]::GetCursorPos([ref]$old) | Out-Null
+  [PRWin]::SetForegroundWindow($h) | Out-Null
+  Start-Sleep -Milliseconds 120
+  [PRWin]::SetCursorPos([int](($r.L + $r.R) / 2), [int]($r.T + ($r.B - $r.T) * 0.4)) | Out-Null
+  [PRWin]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero)
+  [PRWin]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 300
+  $w.SendKeys("{DOWN $main}"); Start-Sleep -Milliseconds 100
+  $w.SendKeys("{RIGHT}");      Start-Sleep -Milliseconds 250
+  if ($sub -gt 0) { $w.SendKeys("{DOWN $sub}"); Start-Sleep -Milliseconds 100 }
+  $w.SendKeys("{ENTER}")
+  Start-Sleep -Milliseconds 100
+  [PRWin]::SetCursorPos($old.X, $old.Y) | Out-Null
+}
+`;
+
+function fiveK(kind, i) {
+  const m = FIVEK_MENU[kind];
+  i = Number(i);
+  if (!isWin || !m || !Number.isInteger(i) || i < 0 || i > m.max) return false;
+  ps.stdin.write(`Invoke-5KMenu ${m.down} ${i}\n`);
+  return true;
+}
+
 // Keep one PowerShell running so key presses are instant
 let ps;
 if (isWin) {
-  ps = spawn('powershell', ['-NoProfile', '-NoLogo', '-Command', '-'],
+  ps = spawn('powershell', ['-NoProfile', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
              { stdio: ['pipe', 'ignore', 'inherit'] });
   ps.stdin.write('$w = New-Object -ComObject WScript.Shell\n');
+  const helper = path.join(os.tmpdir(), 'phone-remote-5k.ps1');
+  fs.writeFileSync(helper, FIVEK_PS);
+  ps.stdin.write(`. '${helper.replace(/'/g, "''")}'\n`);
 }
 
 function press(action) {
@@ -157,6 +212,10 @@ http.createServer((req, res) => {
     if (url.pathname === '/ping') return res.end('phone-remote');
     if (req.method === 'POST' && url.pathname.startsWith('/k/')) {
       res.statusCode = press(url.pathname.slice(3)) ? 200 : 404;
+      return res.end();
+    }
+    if (req.method === 'POST' && url.pathname.startsWith('/5k/')) {
+      res.statusCode = fiveK(url.pathname.slice(4), url.searchParams.get('i')) ? 200 : 400;
       return res.end();
     }
     if (url.pathname === '/drives') return json(res, drives());

@@ -32,7 +32,7 @@ Tap **📁 Files** to browse the laptop's drives (C:, D: ...) and tap a video or
 Tap **🎬 Player** to choose VLC or 5KPlayer; buttons send the right keys for that player.
 - VLC: 🐢 Slower `[`, 1x `=`, 🐇 Faster `]`, Full `F`.
 - VLC subtitles: 💬 Subs `V` (next track / off), 💬 Earlier `G`, 💬 Later `H` (50 ms steps).
-- 5KPlayer: Full sends `Enter`. 5KPlayer has no speed shortcut, so the speed buttons only work with VLC.
+- 5KPlayer: Full sends `Enter`. 5KPlayer has no speed/subtitle shortcuts, so the server right-clicks the video and walks its menu with arrow keys (Speed = 9th item, Subtitle = 7th). Slower/Faster step through 0.5x–2x, 1x resets, long-press 1x to pick an exact speed. 💬 Subs opens a picker (off / track 1–8). Earlier/Later aren't available in 5KPlayer. Needs PAN mode.
 
 When you tap a video in Files, the app asks which player to open it with (VLC, 5KPlayer or the default). The server finds installed players automatically; if one is missing, set its path in `PLAYER_PATHS` at the top of `server.js`.
 

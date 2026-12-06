@@ -69,18 +69,56 @@ class MainActivity : Activity() {
         set(v) { prefs.edit().putString("player", v).apply() }
     private lateinit var playerBtn: Button
 
+    // 5KPlayer speed menu order (index = arrow presses inside the submenu)
+    private val speeds = listOf("2.0x", "1.5x", "1.2x", "1.0x", "0.8x", "0.7x", "0.5x")
+    private var speedIdx = 3
+
     private fun press(button: String) {
         when (player) {
             "5KPlayer" -> when (button) {
                 "full" -> act("enter")
-                "faster", "slower", "normal" ->
-                    toast("5KPlayer has no speed shortcut — switch the player to VLC")
-                "subs", "subearly", "sublate" ->
-                    toast("5KPlayer has no subtitle shortcut — use VLC, or the Subtitle button in 5KPlayer")
+                "faster" -> setSpeed((speedIdx - 1).coerceAtLeast(0))
+                "slower" -> setSpeed((speedIdx + 1).coerceAtMost(speeds.size - 1))
+                "normal" -> setSpeed(3)
+                "subs" -> pickSubs()
+                "subearly", "sublate" ->
+                    toast("5KPlayer only syncs subtitles in its Synchronization window — use VLC for this")
                 else -> act(button)
             }
             else -> act(button) // VLC: F fullscreen, ] [ = speed, V subtitles, G/H subtitle delay
         }
+    }
+
+    // Drives 5KPlayer's right-click menu through server.js
+    private fun fiveK(kind: String, i: Int, label: String) {
+        if (server == null) return toast("5KPlayer menu control needs PAN mode — tap Find laptop")
+        setStatus("$label…")
+        io.execute {
+            val ok = httpCall("/5k/$kind?i=$i", "POST") != null
+            setStatus(if (ok) "✅ $label" else "⚠️ Failed — update server.js and keep 5KPlayer open")
+        }
+    }
+
+    private fun setSpeed(i: Int) {
+        speedIdx = i
+        fiveK("speed", i, "Speed ${speeds[i]}")
+    }
+
+    private fun pickSpeed() {
+        if (player != "5KPlayer") return toast("Exact speeds are for 5KPlayer — VLC uses Slower/Faster")
+        AlertDialog.Builder(this)
+            .setTitle("5KPlayer speed")
+            .setSingleChoiceItems(speeds.toTypedArray(), speedIdx) { d, i -> setSpeed(i); d.dismiss() }
+            .show()
+    }
+
+    private fun pickSubs() {
+        val items = arrayOf("Subtitles off") + (1..8).map { "Track $it" + if (it == 1) " (usually the default)" else "" }
+        AlertDialog.Builder(this)
+            .setTitle("5KPlayer subtitles")
+            .setItems(items) { _, i -> fiveK("subs", i, if (i == 0) "Subtitles off" else "Subtitle track $i") }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun pickPlayer() {
@@ -370,7 +408,7 @@ class MainActivity : Activity() {
     private fun openWith(path: String, name: String, opt: Pair<String, String>) {
         when (opt.first) {
             "vlc" -> switchPlayer("VLC")
-            "5kplayer" -> switchPlayer("5KPlayer")
+            "5kplayer" -> { switchPlayer("5KPlayer"); speedIdx = 3 }
         }
         setStatus("Opening $name…")
         io.execute {
@@ -435,7 +473,9 @@ class MainActivity : Activity() {
         root.addView(row(playerBtn, weight = 0.45f))
         root.addView(row(btn("⏮") { press("prev") }, btn("⏭") { press("next") }))
         root.addView(row(btn("⏪") { press("back") }, btn("⏯", 44f) { press("playpause") }, btn("⏩") { press("fwd") }))
-        root.addView(row(btn("🐢 Slower", 18f) { press("slower") }, btn("1x", 22f) { press("normal") }, btn("🐇 Faster", 18f) { press("faster") }))
+        val oneX = btn("1x", 22f) { press("normal") }
+        oneX.setOnLongClickListener { pickSpeed(); true }
+        root.addView(row(btn("🐢 Slower", 18f) { press("slower") }, oneX, btn("🐇 Faster", 18f) { press("faster") }))
         root.addView(row(btn("💬 Earlier", 16f) { press("subearly") }, btn("💬 Subs", 18f) { press("subs") }, btn("💬 Later", 16f) { press("sublate") }))
         root.addView(row(btn("🔉") { press("voldown") }, btn("🔇") { press("mute") }, btn("🔊") { press("volup") }))
         val files = btn("📁 Files", 20f) { browse(prefs.getString("folder", null)) }
